@@ -1,0 +1,69 @@
+# Every push or pull request that touches the code: check that it builds.
+# Every version tag (like v1.0.0): also publish a release with the compiled mod.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: ["netspeed.c", "install.sh", ".github/workflows/build.yml"]
+    tags: ["v*"]
+  pull_request:
+    paths: ["netspeed.c", "install.sh", ".github/workflows/build.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # create the release
+      id-token: write       # sign the proof of where the file was built
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: gcc -O2 -fPIC -shared -Wall -Wextra -Werror -o netspeed.so netspeed.c
+
+      - name: Check that it leaves other programs alone
+        run: |
+          out=$(LD_PRELOAD="$PWD/netspeed.so" /bin/echo ok 2>&1)
+          test "$out" = "ok"
+
+      - name: Check the installer
+        run: |
+          shellcheck install.sh
+          # Install to and uninstall from an empty stand-in server folder
+          server="$RUNNER_TEMP/my server"
+          ini="$server/RSDragonwilds/Saved/Config/LinuxServer/OnlineSubsystemRedpointEOS.ini"
+          mkdir -p "$server/RSDragonwilds/Binaries/Linux"
+          touch "$server/RSDragonwilds/Binaries/Linux/RSDragonwildsServer-Linux-Shipping"
+          bash install.sh --yes "$server/RSDragonwilds"
+          grep -x "MaxClientRate=1000000" "$ini"
+          test -f "$server/netspeed/netspeed.so"
+          test -x "$server/start-with-netspeed.sh"
+          bash install.sh --yes --uninstall "$server/RSDragonwilds"
+          test ! -e "$ini"
+          test ! -e "$server/start-with-netspeed.sh"
+
+      - name: Package
+        if: github.ref_type == 'tag'
+        run: |
+          name="dragonwilds-netspeed-$GITHUB_REF_NAME"
+          mkdir "$name"
+          cp install.sh netspeed.so netspeed.c README.md LICENSE "$name/"
+          tar czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+
+      - name: Prove it was built from this repo
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dragonwilds-netspeed-*.tar.gz
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dragonwilds-netspeed-*.tar.gz dragonwilds-netspeed-*.sha256 --verify-tag --generate-notes

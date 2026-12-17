@@ -1,0 +1,4 @@
+# Keep Linux line endings, even when cloned on Windows. Scripts break without them.
+*.sh text eol=lf
+*.c  text eol=lf
+*.png binary

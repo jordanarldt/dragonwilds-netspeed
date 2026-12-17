@@ -6,6 +6,111 @@ Only the server needs it. Players don't install or change anything.
 
 > Unofficial. Not made or endorsed by Jagex.
 
+## Contents
+
+- **[Installation](#installation)**
+  - [Run the installer](#run-the-installer)
+  - [Check that it works](#check-that-it-works)
+  - [Installer options](#installer-options)
+  - [Build it yourself](#build-it-yourself)
+  - [Install by hand](#install-by-hand) (Docker, hosting panels)
+  - [Game updates](#game-updates)
+  - [Uninstall](#uninstall)
+  - [Without the mod](#without-the-mod)
+- **[About the fix](#about-the-fix)**
+  - [The problem](#the-problem)
+  - [Results](#results)
+  - [How it works](#how-it-works)
+
+# Installation
+
+## Run the installer
+
+Download the latest `.tar.gz` from **[Releases](../../releases)** to your Linux (x86-64) server, then run this in the folder you saved it to:
+
+```bash
+tar xzf dragonwilds-netspeed-*.tar.gz
+cd dragonwilds-netspeed-*/
+sudo bash install.sh /path/to/RSDragonwilds
+```
+
+The path to the server's `RSDragonwilds` folder is all it needs. It shows what it will change and asks first, then:
+
+- writes the higher limit to the server's config, keeping any other settings in that file
+- makes the server load the mod when it starts. If a systemd service runs the server, it finds it and adds a small drop-in file. If not, it creates `start-with-netspeed.sh` next to `RSDragonwilds`, and you start the server with that instead
+
+**Then restart the server.** The installer doesn't do this for you, but it prints the command.
+
+## Check that it works
+
+As the server starts, its output should show:
+
+```
+[netspeed-mod] ON: every player gets the server's network speed.
+```
+
+When a player joins, the game log (`RSDragonwilds/Saved/Logs/RSDragonwilds.log`) should say `Client netspeed is 1000000`.
+
+`wrong ELF class` warnings from SteamCMD are harmless. It's a 32-bit program, so it skips the mod.
+
+## Installer options
+
+| Option | What it does |
+|---|---|
+| `--speed N` | Use a different limit, in bytes per second for each player |
+| `--service NAME` | Choose the systemd service, if it isn't found by itself |
+| `--uninstall` | Remove the mod and its settings |
+| `--yes` | Don't ask before making changes |
+
+## Build it yourself
+
+With `gcc` installed, clone this repo on the server and run the installer from there. It builds `netspeed.c` if there's no `netspeed.so` that works on your machine.
+
+The download needs glibc 2.33 or newer (Ubuntu 22.04+, Debian 12+). GitHub builds it from the source in this repo, and you can check that with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify dragonwilds-netspeed-*.tar.gz --repo jordanarldt/dragonwilds-netspeed
+```
+
+## Install by hand
+
+For Docker, hosting panels and other setups.
+
+1. With the server stopped, create `RSDragonwilds/Saved/Config/LinuxServer/OnlineSubsystemRedpointEOS.ini`. Use this file, not `Engine.ini`. The setting had no effect there.
+
+   ```ini
+   [/Script/RedpointEOSNetworking.RedpointEOSNetDriver]
+   MaxClientRate=1000000
+   MaxInternetClientRate=1000000
+   ```
+
+2. Put `netspeed.so` somewhere the server's user can read.
+3. Start the server with the environment variable `LD_PRELOAD` set to its full path, for example `LD_PRELOAD=/opt/netspeed/netspeed.so`.
+
+## Game updates
+
+The mod finds the right spot again every time the server starts, so most game updates shouldn't need a new version. If one does, the log says `[netspeed-mod] OFF` with the reason, and the server runs as if the mod weren't there.
+
+## Uninstall
+
+```bash
+sudo bash install.sh --uninstall /path/to/RSDragonwilds
+```
+
+Then restart the server. If you installed it by hand, remove `LD_PRELOAD` and delete `OnlineSubsystemRedpointEOS.ini`.
+
+## Without the mod
+
+Raise the limit in the server's config (step 1 of [Install by hand](#install-by-hand)), then have each player close the game and add this to `%LOCALAPPDATA%\RSDragonwilds\Saved\Config\Windows\Engine.ini`:
+
+```ini
+[/Script/Engine.Player]
+ConfiguredInternetSpeed=1000000
+ConfiguredLanSpeed=1000000
+```
+
+# About the fix
+
 ## The problem
 
 Every 5 minutes the server autosaves and sends each player a few hundred KB of character data. Unreal Engine limits how much it sends each player per second (100,000 bytes by default). That one burst uses up the limit, so the server holds back normal updates until it has caught up.
@@ -55,67 +160,4 @@ The mod makes the server skip the player's request and always use its own limit.
 - It doesn't use the network or read player data.
 - If it can't find exactly the code it expects, it changes nothing and the server runs normally.
 
-It's one short, commented file: [`netspeed.c`](netspeed.c).
-
-## Install
-
-You need a 64-bit Linux (x86-64) server and `gcc`.
-
-**1. Raise the server's limit.** With the server stopped, create `RSDragonwilds/Saved/Config/LinuxServer/OnlineSubsystemRedpointEOS.ini`:
-
-```ini
-[/Script/RedpointEOSNetworking.RedpointEOSNetDriver]
-MaxClientRate=1000000
-MaxInternetClientRate=1000000
-```
-
-Use this file, not `Engine.ini`. The setting had no effect there.
-
-**2. Build the mod:**
-
-```bash
-gcc -O2 -fPIC -shared -Wall -o netspeed.so netspeed.c
-```
-
-**3. Load it when the server starts.** Put `netspeed.so` somewhere the server's user can read, then set `LD_PRELOAD` to its full path.
-
-With systemd, run `sudo systemctl edit your-server.service` and add:
-
-```ini
-[Service]
-Environment=LD_PRELOAD=/opt/netspeed/netspeed.so
-```
-
-With a start script, add this before the line that starts the server:
-
-```bash
-export LD_PRELOAD=/opt/netspeed/netspeed.so
-```
-
-**4. Restart the server and check it.** The server's console output should show:
-
-```
-[netspeed-mod] ON: every player gets the server's network speed.
-```
-
-When a player joins, the game log (`RSDragonwilds/Saved/Logs/RSDragonwilds.log`) should say `Client netspeed is 1000000`.
-
-`wrong ELF class` warnings from SteamCMD are harmless. It's a 32-bit program, so it skips the mod.
-
-## Game updates
-
-The mod finds the right spot again every time the server starts, so most game updates shouldn't need a new version. If one does, the log says `[netspeed-mod] OFF` with the reason, and the server runs as if the mod weren't there.
-
-## Uninstall
-
-Remove the `LD_PRELOAD` line and restart the server. To undo the limit too, delete `OnlineSubsystemRedpointEOS.ini`.
-
-## Without the mod
-
-Do step 1 on the server, then have each player close the game and add this to `%LOCALAPPDATA%\RSDragonwilds\Saved\Config\Windows\Engine.ini`:
-
-```ini
-[/Script/Engine.Player]
-ConfiguredInternetSpeed=1000000
-ConfiguredLanSpeed=1000000
-```
+It's one short, commented file: [`netspeed.c`](netspeed.c). The installer is a plain script you can read too: [`install.sh`](install.sh).
