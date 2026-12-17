@@ -51,18 +51,19 @@ def legend(ax, c, kind, **kw):
 def timeline(saves, name, c):
     fig, ax = frame(c, 9, 4.9, "With the limit raised, updates resume right after the save",
                     "Data the server sends one player around an autosave, KB per second")
-    fig.subplots_adjust(left=0.07, right=0.97, top=0.70, bottom=0.13)
+    fig.subplots_adjust(left=0.095, right=0.97, top=0.70, bottom=0.13)
     for key, col in (("default-2", c["before"]), ("mod-1", c["after"])):
         s = saves[key]
         for part in (lambda t: t < 0, lambda t: t >= 0):     # the last 0.5 s before the save wasn't logged
             pts = [(t + 0.05, k * 10) for t, k in zip(s["t"], s["kb"]) if part(t)]
             ax.plot(*zip(*pts), color=col, lw=2, solid_joinstyle="round", solid_capstyle="round")
     ax.axvline(0, color=c["sub"], lw=1)
-    ax.set(xlim=(-2.5, 4), ylim=(0, 20), yticks=[0, 5, 10, 15, 20], xticks=range(-2, 5))
+    ax.set(xlim=(-2.5, 4), ylim=(0, 20), xticks=range(-2, 5))
+    ax.set_yticks([0, 5, 10, 15, 20], ["0 KB/s", "5 KB/s", "10 KB/s", "15 KB/s", "20 KB/s"])
     ax.set_xlabel("Seconds from the start of the save", color=c["sub"], size=11)
     ax.text(0.42, 18.6, "Save data goes off the chart\n(over 1,300 KB per second)", color=c["sub"], size=10.5, va="top")
     ax.text(1.5, 2.1, "Default: almost nothing for 2.4 s", color=c["ink"], size=11, ha="center")
-    legend(ax, c, "line", loc="lower left", bbox_to_anchor=(-0.01, 1.0), ncol=2, handlelength=1.4, borderpad=0.2)
+    legend(ax, c, "line", loc="lower left", bbox_to_anchor=(-0.038, 1.0), ncol=2, handlelength=1.4, borderpad=0.2)
     fig.savefig(os.path.join(HERE, "..", "images", f"timeline-{name}.png"), facecolor=c["bg"])
     plt.close(fig)
 
